@@ -32,3 +32,5 @@ tzdata==2026.5
 uvicorn==0.54.0
 azure-storage-blob==12.19
 azure-identity==1.16
+azure-identity
+azure-storage-blob
