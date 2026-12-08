@@ -58,6 +58,18 @@ class ConvocationChoice(BaseModel):
             raise ValueError("Le texte de la convocation est attendu.")
         return self
 
+class MeetingToolChoice(BaseModel):
+    """Réponse attendue du LLM pour le choix d'un outil de réunion."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    clarification: str = PydanticField(min_length=1, max_length=500)
+
+
+class ConvocationText(BaseModel):
+    """Introduction rédigée par le LLM à partir d'une réunion."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = PydanticField(min_length=1, max_length=3000)
 
 class ConvocationResult(BaseModel):
     """Réponse au frontend : soit une question de précision, soit le document créé et son contenu."""

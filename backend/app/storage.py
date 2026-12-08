@@ -1,6 +1,4 @@
 import logging
-from pathlib import Path
-import os
 from azure.identity import DefaultAzureCredential
 from azure.storage.blob import BlobServiceClient, ContentSettings
 

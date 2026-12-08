@@ -34,7 +34,7 @@ class FakeLLM:
     def __init__(self):
         self.choice = ConvocationChoice(meeting_id=2, text="Madame, Monsieur,\n\nInvitation de test.")
 
-    def choose_meeting(self, request, meetings):
+    def choose_meeting(self, request):
         return self.choice
 
 

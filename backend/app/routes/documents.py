@@ -30,11 +30,10 @@ def generate_convocation(body: ConvocationRequest, db: DB, llm: LLM, blob_storag
     """Le LLM choisit une réunion du calendrier et rédige l'introduction ; le reste vient du calendrier."""
     meetings = load_meetings()
     logger.info("generate_start request_length=%d meetings=%d", len(body.request), len(meetings))
-    choice = llm.choose_meeting(body.request, meetings)
+    choice = llm.choose_meeting(body.request)
     if choice.meeting_id is None:
         logger.info("generate_clarification_needed")
         return ConvocationResult(clarification=choice.clarification)
-
     meeting = next((m for m in meetings if m.id == choice.meeting_id), None)
     if meeting is None:
         logger.warning("generate_unknown_meeting meeting_id=%s", choice.meeting_id)

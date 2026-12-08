@@ -10,39 +10,52 @@ from pydantic import SecretStr
 
 import app.llm as llm_module
 
-VALID_CHOICE = {"meeting_id": 1, "text": "Madame, Monsieur, voici l'invitation.", "clarification": None}
+VALID_CHOICE = {"clarification": "Quelle réunion ?"}
+VALID_TEXT = {"text": "Madame, Monsieur, voici l'invitation."}
 
 
 def generate(client, **kwargs):
     return client.post("/api/documents/generate", json={"request": "La prochaine réunion."}, **kwargs)
 
 
-def chat_completion(content: str) -> dict:
+def chat_completion(content: str | None, tool_calls: list | None = None) -> dict:
     """Réponse minimale au format « chat/completions »."""
+    message = {"role": "assistant", "content": content}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
     return {
         "id": "test",
         "object": "chat.completion",
         "created": 0,
         "model": "test-model",
-        "choices": [
-            {"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}
-        ],
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
     }
+
+
+NEXT_MEETING_CALL = chat_completion(
+    None,
+    [{"id": "call_1", "type": "function", "function": {"name": "get_next_meeting", "arguments": "{}"}}],
+)
 
 
 @pytest.fixture
 def provider(app, monkeypatch):
-    """Configure le LLM vers un faux fournisseur. Modifier `provider.status` / `provider.body` pour simuler."""
+    """Configure le LLM vers un faux fournisseur. Modifier `provider.status` / `provider.body` pour simuler.
+
+    `provider.responses` permet d'enchaîner plusieurs réponses ; ensuite, `provider.body` est renvoyé."""
     settings = app.state.llm.settings
     settings.llm_base_url = "https://llm.test/v1"
     settings.llm_model = "test-model"
     settings.llm_api_key = SecretStr("fake-key")
 
-    provider = SimpleNamespace(requests=[], status=200, body=chat_completion(json.dumps(VALID_CHOICE)))
+    provider = SimpleNamespace(
+        requests=[], status=200, responses=[], body=chat_completion(json.dumps(VALID_CHOICE))
+    )
 
     def handle(request):
         provider.requests.append(request)
-        return httpx2.Response(provider.status, json=provider.body)
+        body = provider.responses.pop(0) if provider.responses else provider.body
+        return httpx2.Response(provider.status, json=body)
 
     transport = httpx2.MockTransport(handle)
     monkeypatch.setattr(
@@ -54,20 +67,35 @@ def provider(app, monkeypatch):
 
 
 def test_request_follows_chat_completions_with_json_mode(client, provider):
+    provider.responses = [NEXT_MEETING_CALL, chat_completion(json.dumps(VALID_TEXT))]
     response = generate(client)
     assert response.status_code == 200
-    assert response.json()["meeting"]["id"] == 1
+    assert response.json()["meeting"]["id"] in {1, 2}
+    assert response.json()["text"] == VALID_TEXT["text"]
+    assert len(provider.requests) == 2
 
     request = provider.requests[0]
     assert str(request.url) == "https://llm.test/v1/chat/completions"
     assert request.headers["authorization"] == "Bearer fake-key"
     payload = json.loads(request.content)
     assert payload["model"] == "test-model"
-    assert payload["response_format"] == {"type": "json_object"}
+    assert "response_format" not in payload
+    assert [tool["function"]["name"] for tool in payload["tools"]] == [
+        "get_meeting_by_date",
+        "get_next_meeting",
+        "ask_clarification",
+    ]
     system, user = payload["messages"]
-    assert "générer une convocation" in system["content"] and "JSON" in system["content"]
-    assert "La prochaine réunion." in user["content"] and "meetings" in user["content"]
+    assert "retrouver un meeting" in system["content"] and "MeetingToolChoice" not in system["content"]
+    assert "La prochaine réunion." in user["content"] and "meetings" not in user["content"]
     assert "fake-key" not in json.dumps(payload)
+
+    second = json.loads(provider.requests[1].content)
+    system, user = second["messages"]
+    assert "générer une convocation" in system["content"] and "JSON" in system["content"]
+    assert '"meeting"' in user["content"] and "meetings" not in user["content"]
+    assert "tools" not in second
+    assert second["response_format"] == {"type": "json_object"}
 
 
 @pytest.mark.parametrize(

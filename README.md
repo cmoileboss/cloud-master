@@ -99,8 +99,8 @@ affiche « Backend injoignable ».
 ### Connecter un fournisseur LLM
 
 Le backend utilise le SDK `openai` avec une adresse configurable. Il fonctionne avec tout fournisseur qui
-propose une API **compatible OpenAI « chat/completions »** et le **mode JSON**
-(`response_format: {"type": "json_object"}`). Vérifiez ces deux points dans la documentation du
+propose une API **compatible OpenAI « chat/completions »**, les appels d'outils et le **mode JSON**
+(`response_format: {"type": "json_object"}`). Vérifiez ces points dans la documentation du
 fournisseur et du modèle choisis.
 
 ```dotenv
@@ -114,17 +114,18 @@ LLM_API_KEY=votre-clé
 
 Puis redémarrez le backend et générez une convocation.
 
-Chaque appel envoie le prompt de `backend/prompts/preparer-convocation.md`, le schéma JSON attendu,
-la demande et le calendrier. La réponse est validée avec Pydantic avant utilisation. Une réponse JSON
-valide n'est pas forcément pertinente : vérifiez la réunion choisie et le texte rédigé.
+Un premier appel envoie la demande et les outils disponibles avec le prompt `choose-tool.md`, sans
+transmettre le calendrier. Si un outil trouve une réunion, un second appel envoie uniquement cette
+réunion et la demande avec `generer-convocation.md`. Les réponses JSON sont validées avec Pydantic.
+Une réponse valide n'est pas forcément pertinente : vérifiez la réunion choisie et le texte rédigé.
 
 En cas d'échec, l'interface indique la variable à vérifier ; les logs du backend contiennent le détail
 renvoyé par le fournisseur :
 
 ```text
-INFO  ffk.llm: llm_ok prompt=preparer-convocation model=... duration=1.8s
-ERROR ffk.llm: llm_failed prompt=preparer-convocation model=... error=AuthenticationError detail=...
-ERROR ffk.llm: llm_invalid_output prompt=preparer-convocation model=... output='...'
+INFO  ffk.llm: llm_ok prompt=choose-tool model=... duration=1.8s
+ERROR ffk.llm: llm_failed prompt=choose-tool model=... error=AuthenticationError detail=...
+ERROR ffk.llm: llm_invalid_output output='...'
 ```
 
 Vérifiez le coût du modèle et les quotas de l'offre, et fixez un plafond de dépenses.
@@ -196,3 +197,10 @@ Les tests utilisent SQLite et un faux LLM : ils n'ont besoin ni de PostgreSQL, n
 `backend/fixtures/meetings.json` décrit les réunions avec un délai (`in_days`) plutôt qu'une date. Les
 dates sont calculées à partir d'aujourd'hui (et décalées au lundi si elles tombent un week-end). Le
 calendrier reste donc dans le futur quelle que soit la date de la session.
+
+Les fonctions `get_meeting_by_date("AAAA-MM-JJ")` et `get_next_meeting()` dans `backend/app/tools.py`
+renvoient un objet `Meeting`. La première choisit la réunion la plus tôt dans la journée ; la seconde
+choisit la prochaine réunion à commencer en heure de Paris. Elles lèvent `LookupError` si aucune réunion
+ne correspond ; une date invalide lève `ValueError`. Le LLM peut demander ces outils pour identifier
+la réunion ; si la demande n'est pas assez précise ou si plusieurs outils sont demandés, l'application
+demande une précision.
